@@ -1,11 +1,11 @@
 <pre>
-  BIP: ?
+  BIP: 802
   Layer: Consensus (hard fork)
   Title: SIGHASH_UNIFIED
   Authors: Kyle W. Santiago <kyle@privkey.io>
   Status: Draft
   Type: Specification
-  Assigned: ?
+  Assigned: 2026-12-14
   License: BSD-2-Clause
   Discussion: 2026-11-16: https://groups.google.com/g/bitcoin-devel/c/0F1-AFDQMaA
   Requires: 143, 340, 341, 342, 800
@@ -303,7 +303,7 @@ Taproot is unaffected, since BIP 341 already makes undefined hash types invalid.
 
 == Test vectors ==
 
-The reference vectors are in [[bip-unified-sighash/unified_sighash.json|unified_sighash.json]], a byte-for-byte copy of [https://github.com/bitcoinknots/bitcoin/blob/8c85b1585dac23f964e2dd32045624de7f02aa58/src/test/data/unified_sighash.json the v29.4.1.knots20260508 test-vector file].
+The reference vectors are in [[bip-0802/unified_sighash.json|unified_sighash.json]], a byte-for-byte copy of [https://github.com/bitcoinknots/bitcoin/blob/8c85b1585dac23f964e2dd32045624de7f02aa58/src/test/data/unified_sighash.json the v29.4.1.knots20260508 test-vector file].
 The file is a JSON array whose first element is a header row.
 Each further record specifies the <code>scriptCode</code>, raw transaction, input index, hash type, script type, spent outputs, and expected signature hash.
 
@@ -318,10 +318,10 @@ Each further record specifies the <code>scriptCode</code>, raw transaction, inpu
 * For script type 3 the tapleaf hash is computed over the <code>scriptCode</code> field with leaf version <code>0xc0</code>, and the codeseparator position is <code>0xffffffff</code>.
 
 The reference vectors contain no <code>OP_CODESEPARATOR</code> in a scriptCode, no annex, no other codeseparator position, and no case that must fail.
-[[bip-unified-sighash/unified_sighash_supplementary.json|Supplementary vectors]] cover those.
+[[bip-0802/unified_sighash_supplementary.json|Supplementary vectors]] cover those.
 Each of their records adds a note first and an annex (hex or null) and a codeseparator position before the expected hash, and an expected hash of null means the message is undefined and the signature cannot be valid.
 
-[[bip-unified-sighash/unified_sighash_tx.json|Transaction-level vectors]] check whole transactions, so the scriptCode, the handling of <code>OP_CODESEPARATOR</code>, and signature removal are derived by the implementation rather than supplied.
+[[bip-0802/unified_sighash_tx.json|Transaction-level vectors]] check whole transactions, so the scriptCode, the handling of <code>OP_CODESEPARATOR</code>, and signature removal are derived by the implementation rather than supplied.
 The file is a JSON array whose first element is a header row.
 Each further record gives a note, the spent outputs as <code>[amount, scriptPubKey hex]</code> pairs in input order, the transaction serialized with its witness data, whether the unified-sighash rules are active, and the index of the one input that must fail, or null if every input must pass.
 Each input is verified under the consensus script rules of BIPs 16, 65, 66, 112, 141, 143, 147, 341, and 342, and under this document's rules when they are active.
