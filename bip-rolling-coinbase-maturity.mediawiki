@@ -1,0 +1,369 @@
+<pre>
+  BIP: ?
+  Layer: Consensus (soft fork)
+  Title: Rolling Coinbase Maturity Until RDTS Expiry
+  Authors: BitcoinMechanic <bitcoinmechanicca@protonmail.com>
+  Status: Draft
+  Type: Specification
+  Assigned: ?
+  License: BSD-2-Clause
+  Discussion: 2026-10-20: https://github.com/bitcoinknots/bitcoin/pull/468
+              2026-09-15: https://github.com/bitcoinknots/bitcoin/pull/419
+  Version: 1.0.0
+  Requires: 110
+</pre>
+
+== Abstract ==
+
+This document specifies a temporary rule raising the maturity of newly generated coins to 25,920 blocks, counted individually from each reward's own height, for rewards mined from a fixed mainnet height until the expiry of the [[bip-0110.mediawiki|Reduced Data Temporary Softfork]] (RDTS).
+Covered rewards keep the raised maturity after the expiry; rewards mined from the expiry onward return to the historical 100-block maturity.
+The rule is a forward-looking restriction on future rewards only.
+It does not alter the maturity of any reward mined before its activation height.
+The deployment is a mainnet flag day at height 979,919 and has been in force since 2026-12-13.
+
+== Copyright ==
+
+This document is licensed under the 2-clause BSD license.
+
+== Motivation ==
+
+Bitcoin's consensus maturity of 100 blocks delays a coinbase reward by roughly 17 hours at the target block interval.
+Both chain reorganizations and the general standard for accepting payments are far shorter than that, so the delay does not require a miner to hold any position in the coin.
+
+From the BLAKE2b activation height 961,640, the network depends on hashrate that is overwhelmingly rented or pointed at it through mining pools, rather than on operators who run a node and construct their own block templates.
+Those hashers are paid on delivery and can convert a reward to another asset the moment it is spendable.
+A reward whose maturity is measured in months instead of hours changes that: it is a carrying cost (roughly 4.9% at a 10% annual rate of interest over 180 days) that a hasher with no other interest in the chain pays and a long-term miner does not.
+The delay also opens a window in which a network that decides to do so can withhold, or invalidate, rewards of misbehaving miners before they ever become spendable. That possibility is motivation for the rule but not part of it.
+
+The trade-off is not one-sided. A long maturity pushes a solo miner toward whoever will advance the money against immature coins, so it adds a middle layer of the same kind that pools already provide. Whether that outweighs the effect on hashers who hold nothing is an empirical question, which is part of why the rule is temporary and re-decided at its end.
+
+The immediate predecessor of this rule is [https://github.com/bitcoinknots/bitcoin/pull/419 PR 419], activated at mainnet height 973,440. It required 6,480 blocks (approximately 45 days) of maturity for the rewards mined in a single bounded window, from 973,440 until its release height 979,920. Its description named the follow-up steps as extending the period to a full year until the RDTS expiry, and then, near the end of that year, withholding the rewards of non-miners.
+
+That shape has two problems at the end of the window:
+
+* Every reward it covers is released in the same block: about 20,250 BTC at once at the trial's release height, after a hold that decays linearly from the full window to zero and averages about half of it. A run-up to the release is followed by a cliff. A design that holds every reward until the cut instead pushes the same problem to a larger scale, on the order of 160,000 to 175,000 BTC in one block, with an average hold of about half of a year.
+* It ends about 315 days before the RDTS expiry, so the effect disappears while the conditions that motivated it do not.
+
+A rolling window answers the first problem directly: every covered reward is held for the same depth from its own height, so nothing is released in bulk and the average hold equals the nominal one.
+This document re-anchors the lengthened rule at a new height (979,919) rather than extending the old one, so no already-mined reward changes its schedule, and it sets the depth to 25,920 blocks, four times the trial, covering all remaining rewards until RDTS expiry.
+
+== Specification ==
+
+=== Definitions ===
+
+; Median time past (MTP)
+: Of a block, the median of the timestamps of that block and the ten blocks before it. MTP is strictly monotone along a valid branch.
+; MTP cut
+: The expiry instant of RDTS on mainnet, <code>1819756800</code> (2027-09-01 00:00:00 UTC), as fixed by [[bip-0110.mediawiki|BIP 110]]. This document does not move the cut and does not extend it.
+; Mining block, coin height (''C'')
+: The block that contains a coinbase transaction, and its height.
+; Parent MTP
+: The MTP of the block immediately preceding a mining block. Parent MTP is the timestamp used to decide whether a reward is covered, so a reward is never covered by the timestamp of the block that contains it.
+; Spend height (''S'')
+: The height of the block that contains a transaction spending a coinbase output.
+; Depth
+: ''S'' − ''C''.
+; Reward
+: Any output of a coinbase transaction, including outputs paying collected fees.
+
+=== Activation ===
+
+The rules in this document apply to mainnet only.
+
+Coverage starts, and enforcement starts, at mainnet height '''979,919'''.
+There is no signalling; the deployment is a flag day. The first block at that height was mined on 2026-12-13, hash <code>00000000000000000001f531de3fbff740e28284efccba2bbca5d9a677381750</code>, and the rule has been in force since.
+
+Testnet4 keeps its existing height-based long-maturity schedule, and testnet3, signet, and default regtest are unchanged.
+See [[#deployment|Deployment]] for the regtest opt-in.
+
+=== The MTP cut as a height ===
+
+Coverage of a coinbase needs to be decidable from the branch being validated, including during a reorganization and while validating a side branch.
+It is therefore expressed as a height, not as a comparison against the clock, the active chain, or the candidate block:
+
+Let ''E'' be the height of the first block on the validated branch whose own MTP is at or above the MTP cut, plus one.
+Because MTP is monotone along a valid branch, ''E'' is well defined, and every reward at or above 979,919 and below it is covered:
+
+: A reward is '''covered''' if <code>C >= 979919</code> and <code>C < E</code>.
+
+The reward in the block whose own MTP first crosses the cut is still covered, because its parent MTP is below the cut. Rewards in blocks at or after ''E'' are not covered.
+While the parent MTP of the block being validated is below the cut, ''E'' is unbounded and every reward from 979,919 up is covered.
+
+''E'' is a property of the branch, not of the reward. Every validation of the same block on the same branch gets the same answer, and a reorganization deep enough to rewrite the MTPs around the cut can change it.
+
+=== Required maturity ===
+
+A transaction that spends a coinbase output is valid only if all of the following hold:
+
+# If the original height-bounded rule is in force at the spend height, that is <code>973440 <= S < 979920</code>, then for every spent coinbase output with <code>C >= 973440</code>, <code>S - C >= 6480</code>. This is the unchanged rule of PR 419, which keeps its original activation and release heights.
+# For every spent coinbase output that is covered, <code>S - C >= 25920</code>.
+# For every spent coinbase output that is not covered, <code>S - C >= 100</code>.
+
+Rules 2 and 3 are exclusive and replace the constant in the existing check; rule 1 is an additional check while its window is open.
+
+In the reference implementation this is written as
+
+<pre>
+required_maturity = C >= E ? 100 : (C >= 979919 ? 25920 : 100)
+</pre>
+
+applied for the whole transaction, with a separate pass for rule 1.
+At spend height 979,919 both rules are in force and rule 2 dominates, since 25,920 is larger than 6,480; the first covered reward becomes spendable at <code>979919 + 25920 = 1005839</code>.
+
+All coinbase outputs follow the rule, including fee-paying outputs. Ordinary, non-coinbase outputs are unaffected.
+
+=== Expiry ===
+
+The cut limits which rewards are newly covered; it never truncates a maturity period already begun.
+A reward mined one block before the cut still requires 25,920 blocks, even though the whole period ends after the cut. None of the rewards mined before the cut are released by it.
+
+From the cut onward, rewards are not covered and rule 3 applies, so the maturity of new rewards returns to 100 blocks.
+Because rewards mined shortly before the cut are still maturing when that happens, the branch has rewards of both maturities in flight at the same time.
+
+=== Historical window ===
+
+Rewards mined from 973,440 through 979,918 keep the rule under which they were mined: 6,480 blocks while the original rule is in force, and 100 blocks from its release height 979,920.
+They are not covered by this document, and their maturity is not raised retroactively.
+
+The two rules overlap at spend height 979,919, where a covered reward still owes 6,480 blocks under rule 1 and 25,920 under rule 2.
+
+After 979,920 the previous rule is no longer enforced at all, so a block may spend any of those rewards at ordinary 100-block depth.
+For every reward mined from 973,440 through 979,918 that had not yet reached 6,480 blocks at that height, that is an earlier release than the rule they were mined under. Block validity is governed by the rule in force at the spend height, and this is unchanged from PR 419.
+
+=== Relay and wallet policy ===
+
+''This section is not normative.''
+
+Relay admission, mempool eviction on reorganization, wallet credit, coin selection, and the GUI follow the consensus requirement with two deliberate differences:
+
+* The policy depth for a reward mined below 979,919 stays 6,480 after its release height, where consensus requires only 100. Relay and wallet are therefore never more permissive than consensus for those rewards, at the cost of a small lag behind the earliest valid spend height.
+* The wallet keeps its existing one-confirmation margin before the policy depth is treated as reached.
+
+For covered rewards, policy and consensus are the same 25,920.
+
+=== Reporting ===
+
+''This section is not normative.''
+
+<code>getdeploymentinfo</code> reports a deployment named <code>long_coinbase_maturity</code>, type <code>flagday</code>.
+While the historical rule is the current one it reports that rule, with <code>height</code> 973,440, <code>coinbase_start_height</code> 973,440, <code>height_end</code> 979,919, <code>maturity</code> 6480, and the deployment's active flag for the next block.
+From the activation height it reports <code>height</code> 979,919, <code>coinbase_start_height</code> 979,919, <code>maturity</code> 25920, <code>coinbase_expiry_time</code> in place of <code>height_end</code>, and <code>active</code> true.
+The deployment stays active, and <code>getblocktemplate</code> keeps advertising the rule in <code>rules</code> as <code>long_coinbase_maturity</code>, after the cut, because previously covered rewards remain covered.
+Template rule strings are informational: the expectation is that a miner builds on a valid tip, not that it inspects the rule list.
+
+=== Deployment ===
+
+Mainnet parameters:
+
+{| class="wikitable"
+! Parameter
+! Value
+|-
+| Deployment name
+| <code>long_coinbase_maturity</code>
+|-
+| Deployment type
+| Flag day, no signalling
+|-
+| Covered from
+| 979,919
+|-
+| Enforced from
+| 979,919
+|-
+| Covered reward depth <code>CoinbaseMaturityLong</code>
+| 25,920
+|-
+| Retention of covered rewards after the cut
+| Yes, full depth
+|-
+| New rewards from the cut
+| 100 blocks
+|-
+| Historical window retained
+| 973,440 – 979,918 at 6,480 blocks, released at 979,920
+|-
+| First spendable covered reward
+| 1,005,839
+|}
+
+Regtest has no default long maturity. A test chain can opt into a rolling window with <code>-testcoinbasematuritylong=&lt;start&gt;:&lt;enforce&gt;:&lt;release&gt;</code>, where the covered depth is <code>release - start</code>, together with <code>-testcoinbasematuritylongexpiry=&lt;time&gt;</code>.
+If RDTS is configured on the same chain, its expiry must equal that time, and the two settings are rejected when they disagree.
+The primary regression test uses a scaled 120-block window.
+
+=== Chainstate revalidation ===
+
+The rule is stricter than any rule that came before it on mainnet, so a node cannot certify the affected history with an existing marker.
+
+The rule carries its own validation marker <code>rolling_coinbase_maturity_180d_v2</code> from 979,919 with no upper bound, since pre-cut rewards stay covered after the cut.
+The earlier marker <code>long_coinbase_maturity</code> is retained for the unchanged historical interval 973,440 – 979,919 and is still needed: an existing valid historical marker saves rechecking that history, and a node without one validates it.
+A marker written by an earlier version of the rule cannot certify the revised schedule.
+
+An upgrading node that has already accepted a block which the rule rejects rewinds with the existing chainstate revalidation framework to the last state the rule can certify, just below 979,919, drops the block, and continues on the valid branch.
+A node upgraded before 979,919 does not rewind.
+
+A pruned node that has deleted the undo data needed for that rewind must reindex and redownload it.
+The framework does not clear cached invalidity, so a node that has marked a now-valid block invalid must reindex.
+
+== Rationale ==
+
+'''Why a rolling window rather than one longer lock that ends?'''
+
+A single lock whose end is a height releases everything it covers in one block, and its hold decays from the full period to zero. The final rewards are barely delayed at all. Rolling holds every covered reward the same depth: the average hold equals the nominal one, the incentive is uniform over the window, and no block carries a release cliff. It also degrades gracefully: the rule only ever affects one reward at a time, so an error in the depth is a delay, not a mass event.
+
+'''Why 180 days and not a year?'''
+
+A full year, running to the RDTS cut, is the natural choice and is what the trial's own plan assumed. About 315 days remained before the cut when this was written, though, so a 365-day hold could not complete before coverage ends: its final rewards would have to be released by the cut instead of by the window, and the depth would be a year for the early rewards and a fraction of one for the late. At equal duration a rolling window encumbers more coin-days than a decaying one-year lock, which is the property that matters. 25,920 blocks is four times the 45-day trial, keeps a per-reward hold that is insensitive to the position in the window, and is cheap to change later: raising the depth is a strict tightening and therefore itself a soft fork.
+
+'''Why couple coverage to the RDTS cut?'''
+
+The cut already exists, is already enforced, and is already the horizon of the whole temporary rule set. Reusing it avoids a second deployment date and a second layer of "until when", and it makes the end of the exceptional period coincide with the end of the data limits that motivated the fork. The cost is that the rule cannot outlive RDTS without a decision, which is deliberate: the expectation is that the window is continued, raised, or lowered after observation, and that any of those is a fresh consensus change. The gap of about 315 days is the time in which to decide.
+
+'''Why fall back to 100 blocks?'''
+
+100 blocks is both the historical default and the shortest available fallback. Nobody prefers it, so it is the least contentious thing to return to, and, if the lengthened rule turns out to be harmful, the shortest period to unwind. Enshrining 45 days as the fallback would mean fighting the same fight at every expiry. Between the release of the trial and the cut, the rewards it covered are released, so the fallback is visible for a while; that is the price of not rewriting them.
+
+'''Why not raise the maturity of the rewards mined before the activation height?'''
+
+[[https://github.com/bitcoinknots/bitcoin/pull/477|PR 477]] did exactly that on top of this rule, and was added to and later removed from it.
+
+The argument for it is that the trial's release, and the release notes, implied a plan to lengthen the hold; releasing 45-day rewards in bulk at 979,920 while new rewards are held for six months is backwards, since the rewards mined under the attack conditions are the ones with the least encumbrance. The argument against it is that a node should be able to derive the maturity of an accepted output from the blocks alone, and that raising the maturity of an output already mined makes its spendability depend on a later rule. It also would have required shipping before the trial's own window closed, about eight days out.
+
+The removal was justified on the grounds that the rule defended in this document should be a forward-looking one, that most of the acknowledgments predated the addition, and that several acknowledgments had turned into objections because of it. The fallback to 100 blocks at 979,920 is the part of the retroactivity question that this document does settle, and it settles it on the side of the rule in force.
+
+'''Why not void the rewards of the miners responsible?'''
+
+Voiding is separate, so nothing here depends on it, and support for the rule is not support for voiding.
+The practical effect of the rule on the possibility is that it holds the outputs in a state where invalidation would still be possible. 180 days is long enough to organize that if the network ever wants it, and short enough that the coins are not held indefinitely on the chance that it does.
+
+'''Why mainnet only?'''
+
+Testnet4 already carries a height-scheduled long maturity, and it is the network for testing the rules; changing it would add a deployment to reason about without any value at stake. Testnet3 and signet have no BLAKE2b chain to hold the rewards on.
+
+'''Alternatives considered'''
+
+* ''Leave the trial to expire and revisit the question later'' (the stated position of Luke Dashjr and Greg Tonoski): costs the months of encumbrance on the rewards mined during that period, and then returns to 100 blocks with nothing in place. It also makes the trial's own effect measurable on its own, which is a real advantage; the reply is that the conditions that motivated the trial were still present, and that a second flag day would have been needed before or by 1 September 2027 in any case.
+* ''45 days, rolling'': the shortest credible window, and the preference of several commenters. Difficult to defend as sufficient against hashrate rented for the length of a difficulty period.
+* ''365 days, rolling'' (the trial's stated next step): cannot complete before the cut; see above.
+* ''Permanent or long-term rolling maturity'' (for example to the end of the subsidy): removes the need to revisit, but fixes a parameter during the first months of a chain that is still finding its footing, and would need a hard fork to shorten rather than a soft fork to lengthen.
+
+'''Objections recorded during review'''
+
+* ''It accomplishes nothing, is too late, and keeps the network in emergency mode.'' The rule was merged nine days after it was opened, and activated seven weeks later, with the start height unchanged. The emergency framing is accepted for the duration of the RDTS window, not beyond it.
+* ''It releases the rewards mined under the attack while encumbering properly mined ones.'' Accepted; see the retroactivity discussion above. The alternative was a larger change to already-accepted history, close to the trial's own release.
+* ''Complexity''. The permanent part is a required depth per reward and a height cut; the complexity in the reference implementation is almost entirely in the revalidation and in keeping relay and wallet from disagreeing with consensus. Both were added in review and are covered by regression tests.
+* ''It hides the game-theoretic effect of the trial by removing the chance to observe a clean sunset.'' Accepted. The observation that the release is now a plain fallback, not an experiment, is a real cost of the schedule.
+
+== Backward compatibility ==
+
+This is a soft fork: it only removes valid blocks, never adds them. A node upgraded to the rule accepts every block accepted under it and continues to follow the same chain as before, except that it rewinds any block that spent a covered reward prematurely.
+
+Nodes that do not implement it accept some blocks the rule rejects, and those are exactly the blocks at risk:
+
+* Under the previous implementation the long rule is not enforced after its release height 979,920, so consensus there lets a covered reward be spent at 100 blocks, which for the reward at 979,919 means from height 980,019. The older relay and block-assembly policy still requires 6,480 blocks for every coinbase output, so an unupgraded node first *builds* a block of this kind at height 986,399.
+* Such a spend stays valid for an unupgraded node until the covered reward reaches 25,920 blocks, so for the reward at 979,919 the two rule sets disagree from 986,399 to 1,005,838, and every later covered reward moves the end of that window one block further until coverage stops at the cut. The start of the window is still ahead at the time of writing.
+
+A block that a majority of hashrate builds on and that spends a covered reward at insufficient depth is accepted by older nodes and rejected by upgraded ones, so upgraded nodes follow the older nodes' branch only after the offending block leaves the best-work chain.
+Recovering a branch that contains such a block means running the previous rules again, that is, reverting to a build without this rule; afterwards the branch that was dropped must be re-fetched, and any block the node marked invalid needs a reindex. There is no way to make the rule retroactively accept it, because its start height is fixed.
+
+Users and services that spend coinbase outputs must treat 25,920 blocks as the requirement for covered rewards and must not assume 100.
+A wallet, an exchange, or a mining payout scheme that credits at 100 confirmations, or that holds a spend in a mempool, will appear broken: the spend is rejected by upgraded nodes with <code>bad-txns-premature-spend-of-coinbase</code> until the depth is reached.
+Wallets that pay out on maturity must expect the payout of a covered reward to be four times later than under the trial, and about 259 times later than under the historical 100-block rule.
+
+Nothing on the wire changes, no header format changes, and no UTXO database format changes. Light clients, address formats, signature algorithms, and the money supply are unaffected.
+
+== Test vectors ==
+
+The activation parameters and the resulting boundary behavior for mainnet, from the unit test <code>coinbase_maturity_tests/mainnet_later_activation_preserves_history</code>.
+These assume a branch whose cut has not been reached, so every reward from 979,919 is covered.
+
+{| class="wikitable"
+! Coin height ''C''
+! Spend height ''S''
+! Depth
+! Requirement
+! Valid
+|-
+| 973,439 || 973,539 || 100 || 100 || yes
+|-
+| 973,440 || 973,540 || 100 || 6,480 || no
+|-
+| 973,440 || 979,918 || 6,478 || 6,480 || no
+|-
+| 973,440 || 979,919 || 6,479 || 6,480 || no
+|-
+| 973,440 || 979,920 || 6,480 || 6,480 || yes
+|-
+| 979,820 || 979,920 || 100 || 100 || yes
+|-
+| 979,918 || 980,017 || 99 || 100 || no
+|-
+| 979,918 || 980,018 || 100 || 100 || yes
+|-
+| 979,919 || 980,019 || 100 || 25,920 || no
+|-
+| 979,919 || 1,005,838 || 25,919 || 25,920 || no
+|-
+| 979,919 || 1,005,839 || 25,920 || 25,920 || yes
+|-
+| 979,920 || 1,005,839 || 25,919 || 25,920 || no
+|-
+| 979,920 || 1,005,840 || 25,920 || 25,920 || yes
+|}
+
+Coverage from the mining block's parent MTP, from <code>coinbase_maturity_tests/rolling_maturity_mining_parent_mtp</code> and derived cases, with the cut at 1,819,756,800:
+
+{| class="wikitable"
+! Coin height
+! Parent MTP
+! Maturity
+! Notes
+|-
+| 979,918 || 1,819,756,799 || 6,480 || before the cut, historical reward
+|-
+| 979,919 || 1,819,756,799 || 25,920 || last reward still covered
+|-
+| 979,919 || 1,819,756,800 || 100 || mined at the cut, not covered
+|-
+| 979,920 || 1,819,756,800 || 100 || first reward after the cut
+|}
+
+A block whose own MTP crosses the cut is still covered, because the test uses its parent's MTP: with a cut of 1,819,756,800, a block with MTP 1,819,756,810 whose parent MTP is 1,819,756,790 is covered, and the next block is not.
+
+From the functional test <code>feature_rolling_coinbase_maturity.py</code>, with a scaled window of <code>-testcoinbasematuritylong=2:2:122</code>, <code>-testcoinbasematuritylongexpiry=1819756800</code>:
+
+* An uncovered reward is spendable at exactly 100 blocks while the last covered reward, one block earlier, is still immature, so the boundary is visible in a single pair of transactions at the same depth.
+* A block whose own MTP reaches the cut still carries a covered reward, and the block after it does not.
+* Disconnecting one block below the maturity depth evicts a matured spend, and its child, from the mempool; reconsidering the block admits both again.
+* <code>getdeploymentinfo</code> reports <code>coinbase_expiry_time</code>, the scaled maturity, no <code>height_end</code>, and <code>active</code> true; <code>getblocktemplate</code> still advertises the rule; and the chain survives a restart with <code>-reindex-chainstate</code>.
+
+== Reference implementation ==
+
+Bitcoin Knots, tag <code>v29.4.3.knots20260508</code>, which contains the merge of [https://github.com/bitcoinknots/bitcoin/pull/468 PR 468] (<code>dd965de816</code>). The paths below are given at that tag.
+
+* <code>src/consensus/tx_verify.cpp</code>: <code>CoinbaseMaturityLongEndHeight</code> (the ''E'' search), <code>CoinbaseMaturityPolicy</code> (relay and wallet depth), and the required-depth selection.
+* <code>src/consensus/params.h</code>, <code>src/kernel/chainparams.cpp</code>: parameters, historical window, revalidation markers, regtest options.
+* <code>src/validation.cpp</code>: enforcement in <code>ConnectBlock</code> and mempool admission; the reorg filter.
+* <code>src/rpc/blockchain.cpp</code>: <code>getdeploymentinfo</code> reporting.
+* Tests: <code>src/test/coinbase_maturity_tests.cpp</code>, <code>src/test/blockchain_tests.cpp</code>, <code>src/wallet/test/wallet_tests.cpp</code>, <code>test/functional/feature_rolling_coinbase_maturity.py</code>, <code>test/functional/feature_rolling_coinbase_upgrade.py</code>.
+
+Release notes as shipped are in <code>doc/release-notes.md</code> at that tag, under "Rolling coinbase maturity".
+
+== Acknowledgments ==
+
+Reviewed and tested by Kyle W. Santiago, Jason Sopko, and Chris Guida; Jason Sopko also ran mutation testing against the rule.
+The depth, the start height, and the retroactivity question were argued at length by the commenters in the pull request, among them SeventyEi8ht, davelund110, MarcanoFilms, Greg Tonoski, and Luke Dashjr.
+
+== References ==
+
+* [[bip-0110.mediawiki|BIP 110: Reduced Data Temporary Softfork]] — the expiry instant and the fork it belongs to.
+* [[bip-0800.mediawiki|BIP 800: BLAKE2b Proof of Work (Consensus layer)]] — the hard fork that precedes this rule.
+* [https://github.com/bitcoinknots/bitcoin/pull/419 PR 419] — the historical 45-day rule.
+* [https://github.com/bitcoinknots/bitcoin/pull/468 PR 468] — this rule, and the discussion reviewed for this document.
+* [https://github.com/bitcoinknots/bitcoin/pull/429 PR 429] — the hold-until-expiry alternative.
+* [https://github.com/bitcoinknots/bitcoin/pull/477 PR 477], [https://github.com/bitcoinknots/bitcoin/pull/478 PR 478] — retroactive variants.
+* [https://gist.github.com/jasonsopko/e8ea9e2d649fa44dd3d6256721d7949c Mutation-testing gist] and [https://github.com/bitcoinknots/bitcoin/pull/468#pullrequestreview-5593858150 review] by Jason Sopko.
+
+== Changelog ==
+
+* '''1.0.0''' — 2026-12-16: Initial draft, describing the rule as deployed on mainnet.
