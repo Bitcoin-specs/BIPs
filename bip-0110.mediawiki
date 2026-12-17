@@ -11,7 +11,7 @@
   Discussion: https://groups.google.com/g/bitcoindev/c/nOZim6FbuF8
               2026-11-19: https://groups.google.com/g/bitcoin-devel/c/1A-CO_eCOv4
   Version: 2.0.0
-  Requires: FIXME-BLAKE2B
+  Requires: 800
 </pre>
 
 ==Abstract==
@@ -53,7 +53,7 @@ For the purposes of rule 3, these are the witness versions (and the one Tapleaf 
 
 ===GetBlockTemplate===
 
-This deployment uses the GBT deployment name "reduced_data". While these rules apply to the block being templated, "reduced_data" is included in the "rules" array, without the "!" prefix defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]]. The [[#deployment|flag-day deployment]] has no versionbits bit, so the deployment never appears in "vbavailable" or "vbrequired".
+This deployment uses the GBT deployment name "reduced_data". While these rules apply to the block being templated, "reduced_data" is included in the "rules" array, without the "!" prefix defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]]. The [[#deployment|flag-day deployment]] has no versionbits bit, so from the activation height the deployment never appears in "vbavailable" or "vbrequired". Templates for the [[#mandatory-signaling|mandatory signaling]] heights (mainnet 961632 to 961639) include bit 4 in "vbrequired".
 
 ==Motivation==
 
@@ -321,8 +321,6 @@ Pains have been taken to avoid breaking monetary use cases, and it is unlikely t
 
 There are a couple of very unlikely scenarios in which funds could theoretically be frozen or lost. See the Tradeoffs section for more details.
 
-Under the [[#deployment|flag-day deployment]], these rules begin at the BLAKE2b activation height. Nodes that do not implement the BLAKE2b upgrade do not follow the chain past that height regardless. Relative to nodes that implement the BLAKE2b upgrade but not these rules, these rules remain a soft fork: every block valid under them is valid without them.
-
 While these rules are active, the Miniscript compiler needs to avoid producing scripts that violate them.
 
 Users storing arbitrary data in the Bitcoin blockchain should start looking for other places to store their data, such as Nostr, IPFS, BitTorrent, cloud storage, etc, as the Bitcoin network will not support this use case going forward.
@@ -354,8 +352,8 @@ In addition, a set of transaction-level test vectors is provided in [[bip-0110/t
 
 ==Deployment==
 
-These rules are deployed by flag day at the BLAKE2b activation height, as defined in [https://github.com/luke-jr/bips/blob/bip-blake2b-pow/bip-blake2b-pow.mediawiki the BLAKE2b proof-of-work BIP], and expire at a median-time-past.
-This flag-day deployment replaces the [[#superseded-versionbits-deployment|versionbits deployment]] originally specified by this BIP, which never reached ACTIVE on mainnet.
+These rules are deployed by flag day at the BLAKE2b activation height, as defined in [[bip-0800.mediawiki|BIP 800]], and expire at a median-time-past.
+This flag-day deployment replaces the [[#superseded-versionbits-deployment|versionbits deployment]] originally specified by this BIP, which was replaced before it reached ACTIVE on mainnet.
 
 <span id="flag-day-deployment"></span>
 ===Flag-day deployment===
@@ -394,25 +392,22 @@ expiry_time       = 1806537600  # 2027-04-01 00:00:00 UTC
 </pre>
 
 The deployment is not scheduled on other test networks.
-Regtest defaults to unscheduled unless explicitly configured.
-
-The [https://github.com/chrisguida/bips/blob/bip-reduced-block-weight/bip-reduced-block-weight.mediawiki Temporary Reduced Block Weight Limit] proposal is a separate deployment that shares these deployment parameters.
-It is not part of this BIP.
 
 <span id="mandatory-signaling"></span>
 '''Mandatory signaling (mainnet heights 961632 to 961639)'''
 
 On mainnet, a block at any height from 961632 through 961639 is invalid unless it signals versionbits bit 4, that is, unless the top three bits of its version are <code>001</code> and bit 4 is set.
 These are the blocks of the [[#superseded-versionbits-deployment|superseded versionbits deployment]]'s mandatory signaling period that precede the activation height.
-The rule remains normative: it is what separates this chain from the chain that did not signal, from block 961632 onward, and without it that chain's blocks below the activation height would be valid ancestors for a competing BLAKE2b chain.
+The rule remains normative: it is what separates this chain from the invalid chain that refused to signal, from block 961632 onward, and without it that chain's blocks below the activation height would be valid ancestors for a competing BLAKE2b chain.
 Implementations may enforce it by checkpointing the blocks at heights 961632 and 961639.
 There is no signaling requirement at or above the activation height, or on other networks.
 
 '''Why activate at the BLAKE2b activation height?'''
 
-The versionbits deployment was due to activate at height 965664, but block production on the chain enforcing it stalled during the mandatory signaling period, so it could not reach ACTIVE in reasonable time.
-From the activation height, the proof-of-work change separates the upgraded chain from the one continuing under SHA256d, so no further mandatory signaling is needed; the [[#mandatory-signaling|mandatory signaling]] already enforced below the activation height is retained.
+The versionbits deployment was due to activate at height 965664, but block production on the chain enforcing it nearly stalled during the mandatory signaling period, so it could not reach ACTIVE in the intended time.
+From the activation height, the proof-of-work change separates the upgraded chain from the one forking off with SHA256d, so no further mandatory signaling is needed; the [[#mandatory-signaling|mandatory signaling]] already enforced below the activation height is retained.
 Activating at the same height means the two deployments cannot be scheduled apart, and the UTXO grandfathering boundary coincides with both.
+The risk was also high that bad actors would attack the network before these rules activated if activation was delayed beyond the restoration of functionality.
 
 '''Why does the deployment expire at a time rather than a height?'''
 
@@ -422,7 +417,7 @@ It is a fixed date: had the BLAKE2b upgrade activated later, the enforcement win
 
 '''Why use the parent's median time past for expiry?'''
 
-Median time past is monotone along a chain, so the deployment cannot alternate between enforced and not enforced.
+Median time past is monotonic along a chain, so the deployment cannot alternate between enforced and not enforced.
 Using the parent's median time past also makes the rules for the next block knowable before the block is constructed.
 
 <span id="superseded-versionbits-deployment"></span>
@@ -430,7 +425,7 @@ Using the parent's median time past also makes the rules for the next block know
 
 ''This subsection is retained as a historical record and is not normative, except for mandatory signaling at mainnet heights 961632 to 961639, which is restated as a [[#mandatory-signaling|normative rule]] above.''
 This versionbits deployment was implemented in Bitcoin Knots 29.3 and 29.4.
-It did not reach ACTIVE on mainnet and was replaced by the [[#flag-day-deployment|flag-day deployment]] above.
+On mainnet it was replaced by the [[#flag-day-deployment|flag-day deployment]] above before it reached ACTIVE.
 On testnet3 it locked in at height 4961376 and was enforced from height 4963392 through 5015807; testnet3 is not scheduled under the flag-day deployment.
 The text below is as originally specified.
 
