@@ -53,7 +53,7 @@ For the purposes of rule 3, these are the witness versions (and the one Tapleaf 
 
 ===GetBlockTemplate===
 
-This deployment uses the GBT deployment name "reduced_data". While these rules apply to the block being templated, "reduced_data" is included in the "rules" array, without the "!" prefix defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]]. The [[#deployment|flag-day deployment]] has no versionbits bit, so from the activation height the deployment never appears in "vbavailable" or "vbrequired". Templates for the [[#mandatory-signaling|mandatory signaling]] heights (mainnet 961632 to 961639) include bit 4 in "vbrequired".
+This deployment uses the GBT deployment name "reduced_data". While these rules apply to the block being templated, "reduced_data" is included in the "rules" array, without the "!" prefix defined in [[bip-0009.mediawiki#getblocktemplate_changes|BIP 9]]. The [[#deployment|flag-day deployment]] has no versionbits bit, so from the activation height the deployment never appears in "vbavailable" or "vbrequired". During the [[#mandatory-signaling|mandatory signaling]] heights (mainnet 961632 to 961639), bit 4 was included in "vbrequired", as specified by the [[#superseded-versionbits-deployment|superseded versionbits deployment]].
 
 ==Motivation==
 
