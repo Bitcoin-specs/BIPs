@@ -62,7 +62,7 @@ def get_compact_size(n: int) -> bytes:
         raise ValueError(
             "get_compact_size: out of bounds! must be 0 <= n <= 0xffffffffffffffff"
         )
-    if n < 0xFD:  # single-byte case when size < 0xffff
+    if n < 0xFD:  # single-byte case when size < 0xfd
         return bytes([n])
     elif n <= 0xFFFF:
         return b"\xfd" + n.to_bytes(2, "little")
@@ -81,9 +81,7 @@ def serialize_varbytes(b: bytes) -> bytes:
 # P2MR-specific Functions
 #
 def tapleaf_hash(script: bytes, tapleaf_ver: int = 0xc0) -> bytes:
-    """Hash function for tree leaves"""
-    if not script:
-        raise ValueError("tapleaf_hash: script is required")
+    """Hash function for tree leaves. An empty script is a valid leaf (BIP 341)."""
     leaf = bytes([tapleaf_ver & 0xfe]) + serialize_varbytes(script)
     return tagged_hash("TapLeaf", leaf)
 
@@ -134,13 +132,17 @@ def compute_control_block(path: int, tree: ScriptTree) -> bytes:
         raise ValueError("compute_control_block: invalid tree node")
 
     control_block = b""
+    depth = 0
 
     while isinstance(tree, list):
         if len(tree) != 2:
             raise ValueError(f"expected binary branch, got {len(tree)} children")
+        depth += 1
         sibling = tree[(path & 1) ^ 1]
         tree = tree[(path & 1)]
-        control_block = compute_merkle_root(sibling) + control_block
+        # Hash the sibling at its real depth, so that the same depth limit applies
+        # as in compute_merkle_root(tree) for the whole tree.
+        control_block = compute_merkle_root(sibling, depth) + control_block
         path >>= 1
 
     if not isinstance(tree, dict):
@@ -351,21 +353,20 @@ def run_single_test(v: Dict[str, Any], test_num: int) -> bool:
     try:
         # Error Case: P2MR misuse / presence of internal pubkey
         if v["has_internal_pubkey"]:
-            assert v["error"], "expected an error message"
+            if not v["error"]:
+                raise AssertionError("expected an error message")
             print(f"Error: {v['error']}")
 
         # Error Case: Null/missing tree
         elif v["script_tree"] is None:
-            assert (
-                v["merkle_root"] is None
-            ), f"expected merkle_root None for null tree, got {v['merkle_root']}"
-            assert (
-                v["leaf_hashes"] is None
-            ), f"expected leaf_hashes None for null tree, got {v['leaf_hashes']}"
-            assert (
-                v["script_pubkey"] is None
-            ), f"expected script_pubkey None for null tree, got {v['script_pubkey']}"
-            assert v["error"], "expected an error message"
+            if v["merkle_root"] is not None:
+                raise AssertionError(f"expected merkle_root None for null tree, got {v['merkle_root']}")
+            if v["leaf_hashes"] is not None:
+                raise AssertionError(f"expected leaf_hashes None for null tree, got {v['leaf_hashes']}")
+            if v["script_pubkey"] is not None:
+                raise AssertionError(f"expected script_pubkey None for null tree, got {v['script_pubkey']}")
+            if not v["error"]:
+                raise AssertionError("expected an error message")
             print(f"Error: {v['error']}")
 
         # General Case: Single- and Multi-Leaf script trees
@@ -374,27 +375,30 @@ def run_single_test(v: Dict[str, Any], test_num: int) -> bool:
             derived_leaf_hashes = [
                 h.hex() for h in collect_leaf_hashes(v["script_tree"])
             ]
-            assert derived_leaf_hashes == v["leaf_hashes"], (
-                f"leaf hash mismatch:\n"
-                f"  derived: {derived_leaf_hashes}\n"
-                f"  expected: {v['leaf_hashes']}"
-            )
+            if derived_leaf_hashes != v["leaf_hashes"]:
+                raise AssertionError(
+                    f"leaf hash mismatch:\n"
+                    f"  derived: {derived_leaf_hashes}\n"
+                    f"  expected: {v['leaf_hashes']}"
+                )
             print("Leaf Hashes: [\n" + ",\n".join(derived_leaf_hashes) + "\n]")
 
             # test merkle root computation
             derived_merkle_root = compute_merkle_root(v["script_tree"]).hex()
-            assert derived_merkle_root == v["merkle_root"], (
-                f"merkle root mismatch: "
-                f"derived={derived_merkle_root}, expected={v['merkle_root']}"
-            )
+            if derived_merkle_root != v["merkle_root"]:
+                raise AssertionError(
+                    f"merkle root mismatch: "
+                    f"derived={derived_merkle_root}, expected={v['merkle_root']}"
+                )
             print(f"Merkle Root: {derived_merkle_root}")
 
             # test scriptPubkey formation
             derived_scriptPubkey = f"5220{derived_merkle_root}"
-            assert derived_scriptPubkey == v["script_pubkey"], (
-                f"scriptPubKey mismatch: "
-                f"derived={derived_scriptPubkey}, expected={v['script_pubkey']}"
-            )
+            if derived_scriptPubkey != v["script_pubkey"]:
+                raise AssertionError(
+                    f"scriptPubKey mismatch: "
+                    f"derived={derived_scriptPubkey}, expected={v['script_pubkey']}"
+                )
             print(f"ScriptPubkey: {derived_scriptPubkey}")
 
             # test address encoding
@@ -402,10 +406,11 @@ def run_single_test(v: Dict[str, Any], test_num: int) -> bool:
                 derived_bip350_address = encode(
                     hrp="bc", witver=2, witprog=s2w(derived_merkle_root)
                 )
-                assert derived_bip350_address == v["bip350_address"], (
-                    f"bip350 address mismatch: "
-                    f"derived={derived_bip350_address}, expected={v['bip350_address']}"
-                )
+                if derived_bip350_address != v["bip350_address"]:
+                    raise AssertionError(
+                        f"bip350 address mismatch: "
+                        f"derived={derived_bip350_address}, expected={v['bip350_address']}"
+                    )
                 print(f"BIP350 Address: {derived_bip350_address}")
 
             # test control block derivation
@@ -413,11 +418,12 @@ def run_single_test(v: Dict[str, Any], test_num: int) -> bool:
                 derived_control_blocks = [
                     cb.hex() for cb in collect_control_blocks(v["script_tree"])
                 ]
-                assert derived_control_blocks == v["script_path_control_blocks"], (
-                    f"control blocks mismatch:\n"
-                    f"  derived: {derived_control_blocks}\n"
-                    f"  expected: {v['script_path_control_blocks']}"
-                )
+                if derived_control_blocks != v["script_path_control_blocks"]:
+                    raise AssertionError(
+                        f"control blocks mismatch:\n"
+                        f"  derived: {derived_control_blocks}\n"
+                        f"  expected: {v['script_path_control_blocks']}"
+                    )
                 print(
                     "ScriptPathControlBlocks: [\n"
                     + ",\n".join(derived_control_blocks)
@@ -453,6 +459,7 @@ def negative_structure_tests() -> None:
     cb = compute_control_block(0, tree)  # depth 128: still valid
     if len(cb) != 1 + 32 * CONTROL_MAX_NODE_COUNT:
         raise SystemExit("FAILED: wrong control block length at maximum depth")
+    deepest = tree
 
     tree = [tree, leaf_b]  # depth 129: consensus-invalid
     for attempt in (lambda: compute_merkle_root(tree), lambda: compute_control_block(0, tree)):
@@ -462,7 +469,18 @@ def negative_structure_tests() -> None:
         except ValueError:
             pass
 
-    print("3/3 negative structure tests passed.")
+    # The same limit applies when the leaf being spent is shallow but its sibling
+    # subtree reaches depth 129: compute_merkle_root refuses this tree, so
+    # compute_control_block must refuse it too.
+    shallow: ScriptTree = [leaf_c, deepest]  # leaf_c at depth 1, leaf_a at depth 129
+    for attempt in (lambda: compute_merkle_root(shallow), lambda: compute_control_block(0, shallow)):
+        try:
+            attempt()
+            raise SystemExit("FAILED: tree with a >128-deep sibling subtree accepted")
+        except ValueError:
+            pass
+
+    print("4/4 negative structure tests passed.")
 
 
 def BIP360_tests() -> None:
