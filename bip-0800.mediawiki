@@ -145,7 +145,7 @@ Version bits signalling, including mandatory signalling, uses top bits (bits 31 
 
 When version bit 31 is set, the block header consists of the fields below.
 This section defines their widths and meanings, not their order, offsets, or padding in the serialized header;
-the [[bip-blake2b-p2p.mediawiki|peer-services specification]] defines that serialization.
+the [[bip-0801.mediawiki|peer-services specification]] defines that serialization.
 
 The historical header fields remain, with the nonce extended:
 
@@ -1090,8 +1090,8 @@ Beginning at <code>activation_height</code>:
 * the height and transaction-count commitments are enforced; and
 * headers with version bit 31 clear are invalid.
 
-The [[bip-blake2b-p2p.mediawiki|peer-services specification]] defines the version-selected header serialization and service-bit advertisement.
-The [[bip-blake2b-gbt.mediawiki|BLAKE2b getblocktemplate BIP]] defines a mining interface.
+The [[bip-0801.mediawiki|peer-services specification]] defines the version-selected header serialization and service-bit advertisement.
+The [[bip-0025.mediawiki|BLAKE2b getblocktemplate BIP]] defines a mining interface.
 Block-file layout, indexing, and other local implementation details are left to implementations.
 
 == Test vectors ==
