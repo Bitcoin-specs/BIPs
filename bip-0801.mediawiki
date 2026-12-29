@@ -34,6 +34,7 @@ When version bit 31 is clear, the historical 80-byte header is used.
 When it is set, the serialized block header is 164 bytes:
 the historical 80-byte header followed by an 84-byte extension.
 This version-selected length applies wherever a block header is serialized in a P2P message, including <code>block</code>, <code>headers</code>, <code>cmpctblock</code>, and <code>merkleblock</code> messages.
+It also applies to the BIP 152 short transaction ID key, which is derived from the serialized header followed by the nonce: for a version 2 header, all 164 bytes are hashed, not only the first 80.
 
 The historical header's fields are serialized as before:
 
@@ -116,9 +117,9 @@ This is a parse error rather than a consensus rule, but implementations MAY trea
 
 === Data following the header ===
 
-In a <code>headers</code> message, each header MUST still be followed by a terminating zero byte.
-In other messages, a transaction count accompanying a version 2 header, such as the CompactSize prefix of a block body or the 32-bit count in a <code>merkleblock</code> message, MUST equal the transaction count committed in the header.
-A message violating these requirements is malformed, but because its header may still be valid, implementations MUST NOT cache that header as invalid.
+In a <code>headers</code> message, a sender MUST still follow each header with a terminating zero byte.
+In other messages, a transaction count accompanying a version 2 header, such as the CompactSize prefix of a block body, the 32-bit count in a <code>merkleblock</code> message, or the number of short transaction IDs plus prefilled transactions in a <code>cmpctblock</code> message, MUST equal the transaction count committed in the header.
+A message violating this requirement is malformed, but because its header may still be valid, implementations MUST NOT cache that header as invalid.
 
 === Service bit ===
 
@@ -137,7 +138,7 @@ The bit is an unauthenticated advertisement.
 Implementations MUST remain robust if a peer advertises it incorrectly.
 
 <code>NODE_BLAKE2B</code> implies support for witness serialization:
-a node advertising it MUST serve witness data as if it also advertised <code>NODE_WITNESS</code>.
+a node advertising it that serves blocks or transactions MUST serve them with witness data on request.
 This upgrade therefore deprecates <code>NODE_WITNESS</code>.
 Software that would require <code>NODE_WITNESS</code> of a peer SHOULD accept <code>NODE_BLAKE2B</code> in its place.
 Nodes MAY continue to advertise <code>NODE_WITNESS</code>.
